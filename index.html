@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>진정 음악 버튼</title>
+  <style>
+    :root {
+      --bg: #0f172a; /* slate-900 */
+      --card: #111827ee; /* gray-900 */
+      --text: #e5e7eb; /* gray-200 */
+      --muted: #9ca3af; /* gray-400 */
+      --accent: #a7f3d0; /* emerald-200 */
+      --accent-strong: #34d399; /* emerald-400 */
+      --ring: #22c55e55; /* green ring */
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, Noto Sans KR, Arial, Apple Color Emoji, Segoe UI Emoji;
+      background: radial-gradient(1200px 800px at 80% 10%, #0b1229, var(--bg));
+      color: var(--text); display: grid; place-items: center; min-height: 100dvh; padding: 24px;
+    }
+    .app {
+      width: 100%; max-width: 760px; background: var(--card); border: 1px solid #1f2937; border-radius: 24px;
+      box-shadow: 0 10px 40px rgba(0,0,0,.35); overflow: hidden;
+    }
+    header { padding: 28px 24px 8px; text-align: center; }
+    h1 { margin: 0; font-size: clamp(22px, 3vw, 30px); letter-spacing: 0.2px; }
+    p.sub { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
+
+    .controls { display: grid; gap: 16px; padding: 24px; grid-template-columns: 1fr; }
+    @media (min-width: 720px) {
+      .controls { grid-template-columns: 1.2fr 1fr; }
+    }
+
+    .panel { background: #0b1020aa; border: 1px solid #1f2937; border-radius: 18px; padding: 18px; }
+    .panel h2 { margin: 0 0 12px; font-size: 16px; font-weight: 700; color: #d1d5db; }
+
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; }
+    .row + .row { border-top: 1px dashed #1f2937; }
+
+    button.primary {
+      width: 100%; padding: 18px 20px; font-size: 18px; font-weight: 700; border: 0; border-radius: 16px; cursor: pointer;
+      color: #082b1b; background: linear-gradient(180deg, var(--accent), var(--accent-strong)); box-shadow: 0 8px 24px #05966955;
+      transition: transform .08s ease, filter .2s ease; outline: none;
+    }
+    button.primary:active { transform: translateY(1px) scale(.998); filter: brightness(.98); }
+    button.secondary {
+      padding: 10px 14px; font-weight: 600; border-radius: 12px; border: 1px solid #1f2937; background: #0b1020; color: var(--text);
+      cursor: pointer; transition: background .2s ease;
+    }
+    button.secondary[aria-pressed="true"] { background: #12213a; border-color: #1f3b2f; box-shadow: 0 0 0 4px var(--ring) inset; }
+
+    .slider { width: 100%; accent-color: var(--accent-strong); }
+    .hint { color: var(--muted); font-size: 12px; }
+
+    .footer { padding: 12px 24px 22px; display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 12px; }
+
+    /* Breath pacer */
+    .breath {
+      position: relative; display: grid; place-items: center; isolation: isolate;
+      height: 220px; background: radial-gradient(220px 140px at 50% 35%, #11224488, transparent);
+      border-radius: 16px; border: 1px solid #1f2937; overflow: hidden;
+    }
+    .orb {
+      width: 120px; height: 120px; border-radius: 999px; background: radial-gradient(circle at 30% 30%, #a7f3d0, #34d399);
+      box-shadow: 0 0 80px #34d39955, inset 0 0 40px #022c22aa; filter: saturate(1.1);
+      transform: scale(0.9); animation: breathe 8s ease-in-out infinite paused;
+    }
+    .breath.playing .orb { animation-play-state: running; }
+    .guide { position: absolute; bottom: 8px; font-size: 13px; color: #cbd5e1; }
+
+    @keyframes breathe {
+      0% { transform: scale(0.85); filter: blur(0.2px); }
+      40% { transform: scale(1.05); filter: blur(0); }
+      60% { transform: scale(1.05); filter: blur(0); }
+      100% { transform: scale(0.85); filter: blur(0.2px); }
+    }
+
+    .countdown { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
+  </style>
+</head>
+<body>
+  <div class="app" role="application" aria-label="진정 음악 재생 앱">
+    <header>
+      <h1>진정 음악 버튼</h1>
+      <p class="sub">로컬 오디오 파일 없이, <strong>Web Audio API</strong>로 생성한 차분한 사운드를 재생합니다.</p>
+    </header>
+
+    <div class="controls">
+      <section class="panel" aria-labelledby="playback">
+        <h2 id="playback">재생</h2>
+        <div class="breath" id="breath">
+          <div class="orb" aria-hidden="true"></div>
+          <div class="guide" id="guide">들이마시기 4초 · 내쉬기 4초</div>
+        </div>
+        <div class="row">
+          <button class="primary" id="toggle">▶ 재생</button>
+        </div>
+        <div class="row">
+          <label for="volume">전체 볼륨</label>
+          <input id="volume" class="slider" type="range" min="0" max="1" step="0.01" value="0.7" />
+        </div>
+        <div class="row">
+          <label>타이머</label>
+          <div style="display:flex; gap:8px; flex-wrap:wrap">
+            <button class="secondary" data-timer="0">없음</button>
+            <button class="secondary" data-timer="5">5분</button>
+            <button class="secondary" data-timer="10">10분</button>
+            <button class="secondary" data-timer="15">15분</button>
+          </div>
+        </div>
+        <div class="row">
+          <span>남은 시간</span>
+          <span class="countdown" id="countdown">—</span>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="layers">
+        <h2 id="layers">소리 레이어</h2>
+        <div class="row">
+          <span>빗소리 (핑크 노이즈)</span>
+          <button class="secondary" id="rainBtn" aria-pressed="true">켜짐</button>
+        </div>
+        <div class="row">
+          <span>파도 (브라운 노이즈)</span>
+          <button class="secondary" id="waveBtn" aria-pressed="false">꺼짐</button>
+        </div>
+        <div class="row">
+          <span>심호흡 톤(부드러운 화음)</span>
+          <button class="secondary" id="toneBtn" aria-pressed="true">켜짐</button>
+        </div>
+        <div class="row">
+          <label for="ambience">잔향/공간감</label>
+          <input id="ambience" class="slider" type="range" min="0" max="1" step="0.01" value="0.25" />
+        </div>
+      </section>
+    </div>
+
+    <div class="footer">
+      <span>팁: 첫 재생 시 버튼을 눌러야 소리가 나옵니다(브라우저 자동재생 정책).</span>
+      <a href="#" id="export" class="hint">현재 설정 내보내기</a>
+    </div>
+  </div>
+
+  <script>
+    // ===== Audio Engine (Web Audio API) =====
+    const AudioKit = (() => {
+      let ctx, master, limiter, busDelay, busFeedback, busMix;
+      let running = false;
+
+      // Layers
+      let rain = null; // pink noise layer
+      let wave = null; // brown noise layer
+      let tone = null; // harmonic pads
+
+      function makeCtx() {
+        if (!ctx) {
+          ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" });
+          master = ctx.createGain();
+          master.gain.value = 0.7;
+
+          // Gentle limiter/compressor
+          const comp = ctx.createDynamicsCompressor();
+          comp.threshold.value = -24; comp.knee.value = 20; comp.ratio.value = 3; comp.attack.value = 0.003; comp.release.value = 0.25;
+
+          // Simple ambience: delay + feedback
+          busDelay = ctx.createDelay(1.2); busDelay.delayTime.value = 0.28;
+          busFeedback = ctx.createGain(); busFeedback.gain.value = 0.18;
+          busMix = ctx.createGain(); busMix.gain.value = 0.25; // user adjustable
+
+          busDelay.connect(busFeedback).connect(busDelay);
+          // Mix: send -> delay -> master
+          busDelay.connect(busMix);
+
+          // master routing
+          master.connect(comp).connect(ctx.destination);
+          busMix.connect(master);
+        }
+        return ctx;
+      }
+
+      function rampParam(param, value, time = 0.08) {
+        const now = ctx.currentTime;
+        try {
+          param.cancelScheduledValues(now);
+          param.setTargetAtTime(value, now, Math.max(0.01, time));
+        } catch (e) { param.value = value; }
+      }
+
+      // --- Noise helpers ---
+      function noiseBuffer(type = 'white', seconds = 2) {
+        const sr = ctx.sampleRate; const len = seconds * sr; const buffer = ctx.createBuffer(1, len, sr); const data = buffer.getChannelData(0);
+        if (type === 'white') {
+          for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+        } else if (type === 'pink') {
+          // Voss-McCartney simple pink from white through IIR-ish filtering
+          let b0=0,b1=0,b2=0,b3=0,b4=0,b5=0,b6=0;
+          for (let i = 0; i < len; i++) {
+            const white = Math.random() * 2 - 1;
+            b0 = 0.99886 * b0 + white * 0.0555179;
+            b1 = 0.99332 * b1 + white * 0.0750759;
+            b2 = 0.96900 * b2 + white * 0.1538520;
+            b3 = 0.86650 * b3 + white * 0.3104856;
+            b4 = 0.55000 * b4 + white * 0.5329522;
+            b5 = -0.7616 * b5 - white * 0.0168980;
+            data[i] = b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362;
+            data[i] *= 0.11; // gain trim
+            b6 = white * 0.115926;
+          }
+        } else if (type === 'brown') {
+          let last = 0;
+          for (let i = 0; i < len; i++) {
+            const white = Math.random() * 2 - 1;
+            const v = (last + 0.02 * white) / 1.02;
+            last = v; data[i] = v * 3.5; // gain trim
+          }
+        }
+        return buffer;
+      }
+
+      function makeNoiseLayer(kind = 'pink') {
+        const src = ctx.createBufferSource();
+        src.buffer = noiseBuffer(kind, 2);
+        src.loop = true;
+        const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = kind === 'pink' ? 150 : 20;
+        const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = kind === 'pink' ? 1400 : 800;
+        const gain = ctx.createGain(); gain.gain.value = kind === 'pink' ? 0.35 : 0.28;
+        const send = ctx.createGain(); send.gain.value = 0.25;
+
+        src.connect(hp).connect(lp).connect(gain).connect(master);
+        gain.connect(send).connect(busDelay);
+        src.start();
+
+        // For waves: slow swell with LFO
+        let lfo, lfoGain;
+        if (kind === 'brown') {
+          lfo = ctx.createOscillator(); lfo.frequency.value = 0.07; // ~14s cycle
+          lfoGain = ctx.createGain(); lfoGain.gain.value = 0.2; // depth
+          lfo.connect(lfoGain).connect(gain.gain); lfo.start();
+        }
+
+        return {
+          set on(v) { rampParam(gain.gain, v ? (kind === 'pink' ? 0.35 : 0.28) : 0.0001, 0.2); },
+          get on() { return gain.gain.value > 0.01; },
+          set ambience(v) { rampParam(send.gain, v * 0.8, 0.2); },
+          stop() { try { src.stop(); } catch {} },
+        };
+      }
+
+      function makeToneLayer() {
+        const out = ctx.createGain(); out.gain.value = 0.22; const send = ctx.createGain(); send.gain.value = 0.3;
+        out.connect(master); out.connect(send).connect(busDelay);
+
+        const voices = [];
+        const baseFreqs = [220.0, 261.63, 293.66, 329.63, 392.0]; // A, C, D, E, G (A minor pentatonic)
+        let chordIndex = 0; let timer = null;
+
+        function startVoice(freq, detuneCents) {
+          const osc = ctx.createOscillator(); osc.type = 'sine'; osc.frequency.value = freq; osc.detune.value = detuneCents;
+          const amp = ctx.createGain(); amp.gain.value = 0.0001;
+          const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800; lp.Q.value = 0.0001;
+          osc.connect(lp).connect(amp).connect(out);
+          osc.start();
+          return { osc, amp };
+        }
+
+        function setChord(rootHz) {
+          // build soft chord: 1 - 5 - 1' - 9
+          const freqs = [rootHz, rootHz*1.5, rootHz*2, rootHz*2.25];
+          while (voices.length < 4) voices.push(startVoice(freqs[voices.length], (Math.random()-0.5)*6));
+          voices.forEach((v, i) => {
+            rampParam(v.osc.frequency, freqs[i], 0.8);
+            rampParam(v.amp.gain, [0.18, 0.12, 0.08, 0.07][i], 0.8);
+          });
+        }
+
+        function cycle() {
+          chordIndex = (chordIndex + 1) % baseFreqs.length;
+          const root = baseFreqs[chordIndex];
+          setChord(root);
+          timer = setTimeout(cycle, 8000 + Math.random()*2000);
+        }
+
+        setChord(baseFreqs[chordIndex]);
+        timer = setTimeout(cycle, 6000);
+
+        return {
+          set on(v) { rampParam(out.gain, v ? 0.22 : 0.0001, 0.2); },
+          get on() { return out.gain.value > 0.01; },
+          set ambience(v) { rampParam(send.gain, 0.15 + v * 0.85, 0.2); },
+          stop() { try { clearTimeout(timer); } catch {} },
+        };
+      }
+
+      function start() {
+        makeCtx();
+        if (running) return;
+        rain = makeNoiseLayer('pink');
+        wave = makeNoiseLayer('brown');
+        tone = makeToneLayer();
+        running = true;
+      }
+
+      function stop() {
+        if (!running) return;
+        rain?.stop(); wave?.stop(); tone?.stop();
+        rain = wave = tone = null; running = false;
+      }
+
+      return {
+        ensure: () => makeCtx(),
+        start,
+        stop,
+        get running() { return running; },
+        get master() { makeCtx(); return master; },
+        set ambience(v) { if (!ctx) return; busMix.gain.setTargetAtTime(v, ctx.currentTime, 0.1); },
+        set rainOn(v) { rain && (rain.on = v); },
+        set waveOn(v) { wave && (wave.on = v); },
+        set toneOn(v) { tone && (tone.on = v); },
+        set layerAmbience(v) { rain && (rain.ambience = v); wave && (wave.ambience = v); tone && (tone.ambience = v); },
+      };
+    })();
+
+    // ===== UI Wiring =====
+    const toggleBtn = document.getElementById('toggle');
+    const volume = document.getElementById('volume');
+    const ambience = document.getElementById('ambience');
+    const timerButtons = Array.from(document.querySelectorAll('[data-timer]'));
+    const countdownEl = document.getElementById('countdown');
+    const breath = document.getElementById('breath');
+    const guide = document.getElementById('guide');
+
+    const rainBtn = document.getElementById('rainBtn');
+    const waveBtn = document.getElementById('waveBtn');
+    const toneBtn = document.getElementById('toneBtn');
+
+    let timerMin = 0; let timerHandle = null; let countdownHandle = null; let remainingSec = 0;
+
+    function setPlayingUI(isPlaying) {
+      toggleBtn.textContent = isPlaying ? '⏸ 일시정지' : '▶ 재생';
+      breath.classList.toggle('playing', isPlaying);
+    }
+
+    function startPlayback() {
+      AudioKit.ensure().resume?.();
+      AudioKit.start();
+      setPlayingUI(true);
+      applyLayerStates();
+      applyAmbience();
+      applyVolume();
+      startTimerIfNeeded();
+    }
+
+    function stopPlayback() {
+      AudioKit.stop();
+      clearTimer();
+      setPlayingUI(false);
+    }
+
+    function applyVolume() { AudioKit.master.gain.value = parseFloat(volume.value); }
+    function applyAmbience() { const v = parseFloat(ambience.value); AudioKit.ambience = v; AudioKit.layerAmbience = v; }
+
+    function applyLayerStates() {
+      const rainOn = rainBtn.getAttribute('aria-pressed') === 'true';
+      const waveOn = waveBtn.getAttribute('aria-pressed') === 'true';
+      const toneOn = toneBtn.getAttribute('aria-pressed') === 'true';
+      AudioKit.rainOn = rainOn; AudioKit.waveOn = waveOn; AudioKit.toneOn = toneOn;
+    }
+
+    toggleBtn.addEventListener('click', () => {
+      if (!AudioKit.running) startPlayback(); else stopPlayback();
+    });
+
+    volume.addEventListener('input', applyVolume);
+    ambience.addEventListener('input', applyAmbience);
+
+    function toggleAriaPressed(btn) {
+      const v = btn.getAttribute('aria-pressed') === 'true';
+      btn.setAttribute('aria-pressed', String(!v));
+      btn.textContent = !v ? '켜짐' : '꺼짐';
+    }
+
+    ;[rainBtn, waveBtn, toneBtn].forEach(btn => {
+      btn.addEventListener('click', () => { toggleAriaPressed(btn); applyLayerStates(); });
+    });
+
+    // Timer
+    timerButtons.forEach(b => b.addEventListener('click', () => {
+      timerButtons.forEach(x => x.setAttribute('aria-pressed', String(false)));
+      b.setAttribute('aria-pressed', String(true));
+      timerMin = parseInt(b.dataset.timer, 10) || 0;
+      updateCountdownLabel();
+      if (AudioKit.running) { clearTimer(); startTimerIfNeeded(); }
+    }));
+
+    function startTimerIfNeeded() {
+      if (!timerMin) { countdownEl.textContent = '—'; return; }
+      remainingSec = timerMin * 60;
+      countdownEl.textContent = fmt(remainingSec);
+      timerHandle = setTimeout(() => { stopPlayback(); }, remainingSec * 1000);
+      countdownHandle = setInterval(() => {
+        if (remainingSec <= 0) return; remainingSec -= 1; countdownEl.textContent = fmt(remainingSec);
+      }, 1000);
+    }
+
+    function clearTimer() {
+      if (timerHandle) clearTimeout(timerHandle);
+      if (countdownHandle) clearInterval(countdownHandle);
+      timerHandle = countdownHandle = null; countdownEl.textContent = '—';
+    }
+
+    function updateCountdownLabel() {
+      countdownEl.textContent = timerMin ? `${timerMin}:00` : '—';
+    }
+
+    function fmt(sec) {
+      const m = Math.floor(sec/60).toString().padStart(2,'0');
+      const s = Math.floor(sec%60).toString().padStart(2,'0');
+      return `${m}:${s}`;
+    }
+
+    // Breathing guide text cycle (4-4, simple)
+    setInterval(() => {
+      const t = Date.now()/1000; const phase = Math.floor((t % 8)/4);
+      guide.textContent = phase === 0 ? '들이마시기 4초' : '내쉬기 4초';
+    }, 500);
+
+    // Export current settings as JSON (for reuse)
+    document.getElementById('export').addEventListener('click', (e) => {
+      e.preventDefault();
+      const cfg = {
+        volume: parseFloat(volume.value), ambience: parseFloat(ambience.value),
+        rain: rainBtn.getAttribute('aria-pressed') === 'true',
+        wave: waveBtn.getAttribute('aria-pressed') === 'true',
+        tone: toneBtn.getAttribute('aria-pressed') === 'true',
+        timer: timerMin,
+      };
+      const blob = new Blob([JSON.stringify(cfg, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = 'calm-settings.json'; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+
+    // Set initial UI
+    document.querySelector('[data-timer="0"]').setAttribute('aria-pressed', 'true');
+    updateCountdownLabel();
+  </script>
+</body>
+</html>
